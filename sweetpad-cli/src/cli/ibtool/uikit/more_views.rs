@@ -25,8 +25,8 @@ impl Encoder<'_> {
                     element,
                     object,
                     &[
-                        ("progressTintColor", "UIProgressTintColor"),
-                        ("trackTintColor", "UITrackTintColor"),
+                        ("progressTintColor", "UIProgressProgressTintColor"),
+                        ("trackTintColor", "UIProgressTrackTintColor"),
                     ],
                 )?;
             }
@@ -164,7 +164,7 @@ impl Encoder<'_> {
         Ok(())
     }
 
-    fn control_colors(
+    pub(super) fn control_colors(
         &mut self,
         element: &Element,
         object: Id,
@@ -334,23 +334,26 @@ impl Encoder<'_> {
                 .attr("text")
                 .or_else(|| keyed(element, "string", "text").map(|s| s.text.as_str()))
                 .unwrap_or("");
+            let font = self.font(element.child("fontDescription"))?;
+            self.graph.set(object, "UIFont", font);
+            let mut entries = Vec::new();
+            if let Some(color) = keyed(element, "color", "textColor") {
+                let color = self.color(color)?;
+                self.graph.set(object, "UITextColor", color);
+                entries.push((self.graph.string("NSColor"), color));
+            }
             let string = self.text(element, "text", text);
             self.graph.set(object, "UIText", string);
-            let font = self.font(element.child("fontDescription"))?;
             let paragraph = self.graph.object("NSMutableParagraphStyle");
             self.graph.set(paragraph, "NSTabStops", Value::Nil);
-            let font_key = self.graph.string("NSFont");
-            let paragraph_key = self.graph.string("NSParagraphStyle");
-            let attributes = self.graph.dictionary(
-                "NSDictionary",
-                &[(font_key, font), (paragraph_key, paragraph)],
-            );
+            entries.push((self.graph.string("NSFont"), font));
+            entries.push((self.graph.string("NSParagraphStyle"), paragraph));
+            let attributes = self.graph.dictionary("NSDictionary", &entries);
             let styled = self.graph.object("NSAttributedString");
             let plain = self.graph.string(text);
             self.graph.set(styled, "NSString", plain);
             self.graph.set(styled, "NSAttributes", attributes);
             self.graph.set(object, "UIAttributedText", styled);
-            self.graph.set(object, "UIFont", font);
         }
         Ok(())
     }

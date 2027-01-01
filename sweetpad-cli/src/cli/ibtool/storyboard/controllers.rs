@@ -598,6 +598,27 @@ fn declare_controllers(
     Ok(wrapped)
 }
 
+fn controller_bar(encoder: &mut Encoder<'_>, bar: &Element) -> Result<Id, String> {
+    encoder.declare(bar)?;
+    // The controller supplies the width of its tab bar and toolbar at load time.
+    let height = match bar.name.as_str() {
+        "tabBar" => Some(54.0),
+        "toolbar" => Some(44.0),
+        _ => None,
+    };
+    if let Some(height) = height {
+        encoder
+            .frame_overrides
+            .insert(id(bar)?.to_string(), [0.0, 0.0, 0.0, height]);
+    }
+    let object = encoder.view(bar)?;
+    if height.is_some() {
+        encoder.graph.replace(object, "UIAutoresizingMask", 10_i64);
+    }
+    encoder.document_tint(object, bar)?;
+    Ok(object)
+}
+
 fn navigation_bars(
     encoder: &mut Encoder<'_>,
     group: &[&Element],
@@ -608,20 +629,7 @@ fn navigation_bars(
             .child("navigationBar")
             .or_else(|| controller.child("tabBar"))
         {
-            encoder.declare(bar)?;
-            if bar.name == "tabBar" {
-                // Xcode 27 archives a controller-owned tab bar at its intrinsic
-                // height, with its width supplied by the controller at load time.
-                encoder
-                    .frame_overrides
-                    .insert(id(bar)?.to_string(), [0.0, 0.0, 0.0, 54.0]);
-            }
-            let object = encoder.view(bar)?;
-            if bar.name == "tabBar" {
-                encoder.graph.replace(object, "UIAutoresizingMask", 10_i64);
-            }
-            encoder.document_tint(object, bar)?;
-            bars.insert(id(controller)?.to_string(), object);
+            bars.insert(id(controller)?.to_string(), controller_bar(encoder, bar)?);
         }
     }
     Ok(bars)
@@ -853,6 +861,36 @@ fn controller_metadata(
             .graph
             .set(object, "UITopLevelObjectsToKeepAliveFromStoryboard", array);
     }
+    if let Some(edges) = controller
+        .children_named("extendedEdge")
+        .find(|e| e.attr("key") == Some("edgesForExtendedLayout"))
+    {
+        let mut mask = 0_i64;
+        for (name, value) in &edges.attributes {
+            let bit = match name.as_str() {
+                "key" => continue,
+                "top" => 1,
+                "left" => 2,
+                "bottom" => 4,
+                "right" => 8,
+                _ => return Err(format!("unsupported extended edge {name}")),
+            };
+            match value.as_str() {
+                "YES" => mask |= bit,
+                "NO" => (),
+                _ => return Err(format!("invalid extended edge {name}={value}")),
+            }
+        }
+        encoder
+            .graph
+            .set(object, "UIKeyEdgesForExtendedLayout", mask);
+    }
+    if controller.name == "navigationController"
+        && let Some(bar) = controller.child("toolbar")
+    {
+        let toolbar = controller_bar(encoder, bar)?;
+        encoder.graph.set(object, "UIToolbar", toolbar);
+    }
     if let Some(items) = controller
         .child("toolbarItems")
         .filter(|i| !i.children.is_empty())
@@ -904,6 +942,11 @@ fn controller_view(
 }
 
 fn controller_flags(encoder: &mut Encoder<'_>, controller: &Element, object: Id) {
+    if controller.attr("hidesBottomBarWhenPushed") == Some("YES") {
+        encoder
+            .graph
+            .set(object, "UIHidesBottomBarWhenPushed", true);
+    }
     if let Some(identifier) = controller.attr("storyboardIdentifier") {
         let identifier = encoder.graph.string(identifier);
         encoder

@@ -25,10 +25,15 @@ impl Encoder<'_> {
                 if no(element, "continuous") {
                     self.graph.set(object, "UIIsContinuous", false);
                 }
-                if let Some(color) = keyed(element, "color", "thumbTintColor") {
-                    let color = self.color(color)?;
-                    self.graph.set(object, "UIThumbTintColor", color);
-                }
+                self.control_colors(
+                    element,
+                    object,
+                    &[
+                        ("minimumTrackTintColor", "UIMinimumTintColor"),
+                        ("maximumTrackTintColor", "UIMaximumTintColor"),
+                        ("thumbTintColor", "UIThumbTintColor"),
+                    ],
+                )?;
                 self.graph.set(object, "UIBehavioralStyle", 0_i64);
             }
             "activityIndicatorView" => self.activity_indicator(element, object)?,

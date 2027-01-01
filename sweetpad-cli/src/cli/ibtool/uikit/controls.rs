@@ -607,6 +607,7 @@ impl Encoder<'_> {
         }
         for (attribute, key, default) in [
             ("bounces", "UIBounceEnabled", true),
+            ("delaysContentTouches", "UIDelaysContentTouches", true),
             ("scrollEnabled", "UIScrollDisabled", true),
             ("pagingEnabled", "UIPagingEnabled", false),
             ("alwaysBounceHorizontal", "UIAlwaysBounceHorizontal", false),

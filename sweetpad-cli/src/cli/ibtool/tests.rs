@@ -9,9 +9,64 @@ use super::nib::read::{self, Read};
 use super::*;
 use crate::cli::keyed_archive::{self, Plist};
 use crate::cli::testdir::TempDir;
+mod attributes;
 mod comaps;
 mod normalize;
 mod operations;
+
+fn xib_objects(body: &str, module: &str) -> Result<Vec<read::Object>, String> {
+    let document = sweetpad_lib::xcscheme::parse(&format!(
+        r#"<document type="com.apple.InterfaceBuilder3.CocoaTouch.XIB"><objects>{body}</objects></document>"#
+    )).unwrap();
+    xib::compile(
+        &document,
+        &Options {
+            module,
+            localized: false,
+        },
+        None,
+    )
+    .map(|bytes| read::parse(&bytes))
+}
+fn value<'a>(object: &'a read::Object, key: &str) -> &'a Read {
+    &object
+        .values
+        .iter()
+        .find(|(k, _)| k == key)
+        .unwrap_or_else(|| panic!("missing {key} in {object:?}"))
+        .1
+}
+fn reference(object: &read::Object, key: &str) -> usize {
+    match value(object, key) {
+        Read::Object(id) => *id,
+        other => panic!("not a reference: {other:?}"),
+    }
+}
+fn string(object: &read::Object) -> &str {
+    match value(object, "NS.bytes") {
+        Read::Data(bytes) => std::str::from_utf8(bytes).unwrap(),
+        other => panic!("not a string: {other:?}"),
+    }
+}
+fn class<'a>(objects: &'a [read::Object], name: &str) -> &'a read::Object {
+    objects
+        .iter()
+        .find(|o| o.class == name)
+        .unwrap_or_else(|| panic!("no {name}"))
+}
+fn dictionary(objects: &[read::Object], id: usize) -> BTreeMap<String, usize> {
+    let refs: Vec<_> = objects[id]
+        .values
+        .iter()
+        .filter_map(|(key, value)| match value {
+            Read::Object(id) if key == nib::ELEMENT => Some(*id),
+            _ => None,
+        })
+        .collect();
+    refs.chunks_exact(2)
+        .map(|pair| (string(&objects[pair[0]]).to_owned(), pair[1]))
+        .collect()
+}
 
 /// The fixtures, or `IBTOOL_FIXTURES`, a folder laid out the same way, to
 /// hold other storyboards up against Xcode's ibtool.
