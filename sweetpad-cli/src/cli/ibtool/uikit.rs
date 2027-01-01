@@ -639,6 +639,10 @@ impl<'a> Encoder<'a> {
             self.graph.set(object, "UIBackgroundColor", color);
         }
         self.appearance(element, object)?;
+        if yes(element, "layoutMarginsFollowReadableWidth") {
+            self.graph
+                .set(object, "UIViewLayoutMarginsFollowReadableWidth", true);
+        }
         if !constraints.is_empty() {
             let array = self.graph.array("NSMutableArray", &constraints);
             self.graph.set(object, "UIViewAutolayoutConstraints", array);
@@ -1138,6 +1142,7 @@ impl<'a> Encoder<'a> {
             let identifier = self.graph.string(identifier);
             self.graph.set(object, "NSLayoutIdentifier", identifier);
         }
+        self.runtime_attributes(element, object)?;
         self.constraint_variations(element, object)?;
         Ok(object)
     }
@@ -1417,6 +1422,15 @@ impl<'a> Encoder<'a> {
         if let Some(name) = element.attr("cocoaTouchSystemColor") {
             return Ok(self.system_color(name, legacy_system_color(Some(name))?));
         }
+        // Legacy attributed strings can name AppKit's System catalog. IB
+        // resolves textColor to a fixed RGB color in the iOS archive.
+        if element.attr("colorSpace") == Some("catalog")
+            && element.attr("catalog") == Some("System")
+            && element.attr("name") == Some("textColor")
+        {
+            let values = color_values(Fallback::Rgb(0.0, 0.0, 0.0, 1.0));
+            return Ok(self.graph.shared("UIColor", values));
+        }
         if let Some(name) = element.attr("name") {
             let fallback = self
                 .named_colors
@@ -1512,12 +1526,19 @@ fn components(element: &Element) -> Result<Fallback, String> {
         .unwrap_or("");
     let alpha = number(element, "alpha")?.unwrap_or(1.0);
     match space {
-        "sRGB" => Ok(Fallback::Rgb(
-            number(element, "red")?.unwrap_or(0.0),
-            number(element, "green")?.unwrap_or(0.0),
-            number(element, "blue")?.unwrap_or(0.0),
-            alpha,
-        )),
+        "sRGB" | "deviceRGB" => {
+            // Only neutral endpoints can be interpreted without a profile.
+            let red = number(element, "red")?.unwrap_or(0.0);
+            let green = number(element, "green")?.unwrap_or(0.0);
+            let blue = number(element, "blue")?.unwrap_or(0.0);
+            if space == "deviceRGB"
+                && (!matches!([red, green, blue], [0.0, 0.0, 0.0] | [1.0, 1.0, 1.0])
+                    || !(0.0..=1.0).contains(&alpha))
+            {
+                return Err("deviceRGB requires black or white and an alpha in 0..=1".into());
+            }
+            Ok(Fallback::Rgb(red, green, blue, alpha))
+        }
         "genericGamma22GrayColorSpace" => Ok(Fallback::White(
             number(element, "white")?.unwrap_or(0.0),
             alpha,

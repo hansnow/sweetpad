@@ -21,9 +21,6 @@ impl Encoder<'_> {
             let color = self.system_color("tableBackgroundColor", super::Fallback::White(1.0, 1.0));
             self.graph.replace(object, "UIBackgroundColor", color);
         }
-        self.graph.set(object, "UISeparatorStyle", 1_i64);
-        self.graph
-            .set(object, "UISeparatorStyleIOS5AndLater", 1_i64);
         self.graph.set(
             object,
             "UIPrefetchingEnabled",
@@ -56,8 +53,11 @@ impl Encoder<'_> {
         }
         self.graph.set(object, "UIFillerRowHeight", 0.0);
         self.graph.set(object, "UISectionHeaderTopPadding", -1.0);
-        self.graph
-            .set(object, "UIInsetsContentViewsToSafeArea", true);
+        self.graph.set(
+            object,
+            "UIInsetsContentViewsToSafeArea",
+            !no(element, "contentViewInsetsToSafeArea"),
+        );
         self.graph.set(object, "UISeparatorInsetReference", 0_i64);
         if no(element, "allowsSelection") {
             self.graph.set(object, "UIAllowsSelection", false);
@@ -105,6 +105,14 @@ impl Encoder<'_> {
     }
 
     fn table_separators(&mut self, element: &Element, object: Id) -> Result<(), String> {
+        if element.attr("separatorStyle") == Some("none") {
+            self.graph
+                .set(object, "UISeparatorStyleIOS9AndLater", 0_i64);
+        } else {
+            self.graph.set(object, "UISeparatorStyle", 1_i64);
+            self.graph
+                .set(object, "UISeparatorStyleIOS5AndLater", 1_i64);
+        }
         self.archive_inset(element, "separatorInset", object, "UISeparatorInset")?;
         for (key, archive) in [
             ("separatorColor", "UISeparatorColor"),
@@ -404,6 +412,7 @@ impl Encoder<'_> {
                 &connections,
                 &encoder.key_value_pairs,
             );
+            encoder.install_accessibility(root);
             let bytes = encoder.graph.write(root);
             let data = self.graph.object("NSData");
             self.graph.set(data, "NS.bytes", Value::Data(bytes));

@@ -237,8 +237,21 @@ impl Encoder<'_> {
     ) -> Result<(Id, i64), String> {
         check_attributes(
             element,
-            &["key", "alignment", "lineBreakMode", "baseWritingDirection"],
+            &[
+                "key",
+                "alignment",
+                "lineBreakMode",
+                "baseWritingDirection",
+                "tighteningFactorForTruncation",
+                "lineSpacing",
+                "minimumLineHeight",
+                "maximumLineHeight",
+                "lineHeightMultiple",
+            ],
         )?;
+        if number(element, "tighteningFactorForTruncation")?.unwrap_or(0.0) != 0.0 {
+            return Err("unsupported nonzero tighteningFactorForTruncation".into());
+        }
         if !element.children.is_empty() {
             return Err("unsupported paragraph style children".into());
         }
@@ -274,6 +287,21 @@ impl Encoder<'_> {
             -1,
         )?;
         let mut values = vec![("NSTabStops", Value::Nil)];
+        for (attribute, key) in [
+            ("lineSpacing", "NSLineSpacing"),
+            ("minimumLineHeight", "NSMinLineHeight"),
+            ("maximumLineHeight", "NSMaxLineHeight"),
+            ("lineHeightMultiple", "NSLineHeightMultiple"),
+        ] {
+            if let Some(value) = number(element, attribute)? {
+                if !value.is_finite() || value < 0.0 {
+                    return Err(format!("invalid paragraph style {attribute}"));
+                }
+                if value != 0.0 {
+                    values.push((key, Value::Double(value)));
+                }
+            }
+        }
         if let Some(label) = label {
             // NSParagraphStyle archives alignment in AppKit order. UIKit
             // applies the label's line-break mode to its attributed runs.
